@@ -1,5 +1,5 @@
-from sqlalchemy import (JSON, Column, ForeignKey, Integer, MetaData, String,
-                        Table, Text)
+from sqlalchemy import (JSON, Column, ForeignKey, Index, Integer, MetaData,
+                        String, Table, Text, UniqueConstraint)
 
 schema = MetaData()
 users = Table('accounts', schema,
@@ -32,6 +32,31 @@ evidence = Table('business_evidence', schema,
     Column('reviewer', String(40)),
     Column('review_note', String(500)),
     Column('reviewed_at', String(32)))
+shot_review_index = Table('shot_review_index', schema,
+    Column('id', Integer, primary_key=True),
+    Column('evidence_id', ForeignKey('business_evidence.id'), nullable=False),
+    Column('shot_id', String(64), nullable=False),
+    Column('entry_type', String(16), nullable=False),
+    Column('base_version', Integer),
+    Column('entry_version', Integer, nullable=False),
+    Column('publish_status', String(40)),
+    Column('snapshot', JSON, nullable=False),
+    Column('created_at', String(32), nullable=False),
+    UniqueConstraint('evidence_id', 'shot_id', 'entry_type',
+                     name='uq_shot_index_evidence_shot_type'),
+    Index('ix_shot_index_lookup', 'shot_id', 'entry_type'),
+    Index('ix_shot_index_evidence', 'evidence_id'))
+index_backfill = Table('shot_index_backfill', schema,
+    Column('id', Integer, primary_key=True),
+    Column('status', String(16), nullable=False),
+    Column('last_evidence_id', Integer, nullable=False, server_default='0'),
+    Column('indexed_evidence', Integer, nullable=False, server_default='0'),
+    Column('total_evidence', Integer, nullable=False, server_default='0'),
+    Column('attempt_token', String(36)),
+    Column('started_at', String(32)),
+    Column('finished_at', String(32)),
+    Column('updated_at', String(32), nullable=False),
+    Column('error', Text))
 audit = Table('audit_events', schema,
     Column('id', Integer, primary_key=True),
     Column('actor', String(40), nullable=False),

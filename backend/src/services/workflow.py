@@ -7,7 +7,7 @@ from sqlalchemy import and_, or_, select
 from src.config.settings import cache, engine
 from src.constants.workflow import Status
 from src.models.tables import audit, cases, evidence, runs
-from src.services import domain
+from src.services import domain, shot_index
 from src.utils.encoding import canonical
 from src.utils.time import utc_time
 
@@ -95,10 +95,34 @@ def review(identity, note, actor):
     if not note:
         raise HTTPException(422, '复核意见不能为空')
     with engine.begin() as conn:
-        found(conn, evidence, identity)
+        existing = found(conn, evidence, identity)
         count = conn.execute(evidence.update().where(evidence.c.id == identity, evidence.c.reviewed_at.is_(None))
                             .values(review_note=note, reviewer=actor, reviewed_at=utc_time())).rowcount
         if count != 1:
             raise HTTPException(409, '该证据已经复核')
+        # Index within the same transaction, so a signed evidence is searchable
+        # the moment signing commits. Conflict-skip keeps this idempotent.
+        shot_index.insert_index_rows(conn, identity, existing['report'])
         log(conn, actor, 'review', identity)
         return found(conn, evidence, identity)
+
+
+def search_signed_by_shot(shot_id):
+    return shot_index.search_signed_by_shot(shot_id)
+
+
+def backfill_status():
+    with engine.connect() as conn:
+        return shot_index.backfill_progress(conn)
+
+
+def start_backfill(actor):
+    with engine.begin() as conn:
+        state = shot_index.request_backfill(conn, actor)
+    try:
+        cache.lpush('worker:wake', 'backfill')
+        cache.ltrim('worker:wake', 0, 99)
+    except Exception:
+        # The durable database queue is polled even if Redis is unavailable.
+        pass
+    return state

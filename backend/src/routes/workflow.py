@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import text
 
 from src.config.settings import cache, engine
@@ -52,6 +52,22 @@ def start_run(case_id: int, actor=Depends(operator)):
 @router.get('/evidence')
 def list_evidence(_=Depends(current_user)):
     return workflow.recent(evidence)
+
+
+@router.get('/evidence/search')
+def search_evidence(shot_id: str = Query(..., min_length=1, max_length=64),
+                    _=Depends(current_user)):
+    return workflow.search_signed_by_shot(shot_id)
+
+
+@router.get('/shot-index/backfill')
+def backfill_state(_=Depends(current_user)):
+    return workflow.backfill_status()
+
+
+@router.post('/shot-index/backfill', status_code=202)
+def rebuild_shot_index(actor=Depends(operator)):
+    return workflow.start_backfill(actor)
 
 
 @router.get('/evidence/{identity}/download')
